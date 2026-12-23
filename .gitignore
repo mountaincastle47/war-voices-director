@@ -1,0 +1,25 @@
+# Build artifacts
+/target/
+/dist/
+
+# Offline ingestion workspace & caches
+/_ingest_work/
+
+# Local user config
+war_voices_config.json
+
+# Copyrighted / user-supplied audio packs (never commit)
+assets/clips/
+assets/beds/
+assets/manifest.json
+
+# Audio & generated transcripts
+*.flac
+*.wav
+*.ogg
+*.opus
+*.mp3
+*.m4a
+*.webm
+*.transcript.txt
+*.vtt

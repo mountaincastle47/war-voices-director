@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run unit tests
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package portable zip & checksums
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $stage = "dist_stage"
+          New-Item -ItemType Directory -Force -Path "$stage\assets", "dist" | Out-Null
+          Copy-Item "target\release\war-voices-director.exe" "$stage\"
+          Copy-Item "README.md", "LICENSE" "$stage\"
+          Copy-Item "assets\manifest.example.json" "$stage\assets\"
+          $zip = "dist\war-voices-director-$tag-x86_64-pc-windows-msvc.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $(Split-Path $zip -Leaf)" | Set-Content -Encoding ascii "dist\SHA256SUMS.txt"
+
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/war-voices-director-*-x86_64-pc-windows-msvc.zip
+            dist/SHA256SUMS.txt

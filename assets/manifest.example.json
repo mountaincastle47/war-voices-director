@@ -1,0 +1,59 @@
+{
+  "version": 2,
+  "sample_rate": 48000,
+  "channels": 2,
+  "speeches": [
+    {
+      "id": "example_western_narrator_01",
+      "title": "Northern Sector: Ridge Line (Narrator Intro)",
+      "operation": "Northern Sector",
+      "map": "Ridge Line",
+      "faction": "Narrator",
+      "language": "English",
+      "front": "western",
+      "role": "narration",
+      "source_video": "example",
+      "clip_path": "clips/example_western_narrator_01.flac",
+      "duration_s": 14.5,
+      "cues": [
+        {
+          "start_s": 0.0,
+          "end_s": 7.2,
+          "text": "By autumn, both lines had dug deep into the chalk ridge overlooking the valley."
+        },
+        {
+          "start_s": 7.2,
+          "end_s": 14.5,
+          "text": "Before dawn, field commanders rallied their platoons for the opening push."
+        }
+      ]
+    },
+    {
+      "id": "example_western_officer_de_01",
+      "title": "Northern Sector: Ridge Line (Example Garrison)",
+      "operation": "Northern Sector",
+      "map": "Ridge Line",
+      "faction": "Example Garrison",
+      "language": "German",
+      "front": "western",
+      "role": "attacker",
+      "source_video": "example",
+      "clip_path": "clips/example_western_officer_de_01.flac",
+      "duration_s": 12.0,
+      "cues": [
+        {
+          "start_s": 0.0,
+          "end_s": 6.5,
+          "original_text": "Haltet die Linie und bleibt bereit, Soldaten!",
+          "text": "Hold the line and stay ready, soldiers!"
+        },
+        {
+          "start_s": 6.5,
+          "end_s": 12.0,
+          "original_text": "Auf mein Zeichen rücken wir vor!",
+          "text": "On my signal, we move forward!"
+        }
+      ]
+    }
+  ]
+}
