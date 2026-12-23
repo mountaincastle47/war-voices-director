@@ -346,6 +346,7 @@ mod tests {
             }],
             assets_dir: tmp.clone(),
             factions: vec!["British Empire".to_string()],
+            languages: vec!["English".to_string()],
         };
         manifest.validate_and_index().unwrap();
 

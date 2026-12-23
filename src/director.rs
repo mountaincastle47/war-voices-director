@@ -7,7 +7,7 @@ use rand_chacha::ChaCha8Rng;
 pub struct DirectorFilter {
     pub front: Option<Front>,
     pub faction: Option<String>,
-    pub english_only: bool,
+    pub languages: Vec<String>,
 }
 
 impl Default for DirectorFilter {
@@ -15,8 +15,19 @@ impl Default for DirectorFilter {
         Self {
             front: None,
             faction: None,
-            english_only: false,
+            languages: Vec::new(),
         }
+    }
+}
+
+impl DirectorFilter {
+    pub fn matches_language(&self, sp: &Speech) -> bool {
+        if self.languages.is_empty() {
+            return true;
+        }
+        self.languages
+            .iter()
+            .any(|l| l.eq_ignore_ascii_case(sp.language.trim()))
     }
 }
 
@@ -163,7 +174,7 @@ impl SpeechDirector {
                         return None;
                     }
                 }
-                if f.english_only && !sp.is_english() {
+                if !f.matches_language(sp) {
                     return None;
                 }
                 Some(idx)
@@ -202,7 +213,7 @@ impl SpeechDirector {
                         return None;
                     }
                 }
-                if f.english_only && !sp.is_english() {
+                if !f.matches_language(sp) {
                     return None;
                 }
                 Some(idx)
@@ -509,6 +520,7 @@ mod tests {
             speeches,
             assets_dir: PathBuf::new(),
             factions: factions.iter().map(|(f, _)| f.to_string()).collect(),
+            languages: factions.iter().map(|(_, l)| l.to_string()).collect(),
         }
     }
 
@@ -556,7 +568,7 @@ mod tests {
                 filter: DirectorFilter {
                     front: None,
                     faction: None,
-                    english_only: true,
+                    languages: vec!["English".to_string()],
                 },
                 gap_min_s: 1.0,
                 gap_max_s: 3.0,
@@ -575,11 +587,25 @@ mod tests {
         dir.set_filter(DirectorFilter {
             front: Some(Front::Western),
             faction: Some("Ottoman Empire".to_string()),
-            english_only: true,
+            languages: vec!["English".to_string()],
         });
         let ev = dir.next_speech();
         assert!(ev.used_fallback_pool);
         assert_eq!(ev.matching_pool_size, 20);
+
+        dir.set_filter(DirectorFilter {
+            front: None,
+            faction: None,
+            languages: vec!["German".to_string(), "Russian".to_string()],
+        });
+        for _ in 0..10 {
+            let e = dir.next_speech();
+            assert!(
+                e.speech.language == "German" || e.speech.language == "Russian",
+                "Unexpected language: {}",
+                e.speech.language
+            );
+        }
     }
 
     #[test]
@@ -660,7 +686,7 @@ mod tests {
                 filter: DirectorFilter {
                     front: None,
                     faction: None,
-                    english_only: false,
+                    languages: Vec::new(),
                 },
                 ..Default::default()
             },

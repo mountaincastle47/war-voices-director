@@ -24,8 +24,10 @@ pub struct AppConfig {
     pub front_filter: String,
     /// Filter speeches by faction ("all" or exact faction string).
     pub faction_filter: String,
-    /// Play only English-language speeches when enabled.
+    /// Legacy flag kept for backward compatibility (migrated into `selected_languages`).
     pub english_only: bool,
+    /// Multi-select language filter (empty = all languages).
+    pub selected_languages: Vec<String>,
     /// Play Woman's historical narration bridges when transitioning between fronts.
     pub narrator_bridges: bool,
     /// Number of officer speeches to play in a front before transitioning to the next front (1..=10).
@@ -57,6 +59,7 @@ impl Default for AppConfig {
             front_filter: "all".to_string(),
             faction_filter: "all".to_string(),
             english_only: false,
+            selected_languages: Vec::new(),
             narrator_bridges: true,
             speeches_per_front: 3,
             gap_min_s: 2.0,
@@ -239,6 +242,19 @@ impl AppConfig {
         if self.faction_filter.trim().is_empty() {
             self.faction_filter = "all".to_string();
         }
+        if self.english_only && self.selected_languages.is_empty() {
+            self.selected_languages.push("English".to_string());
+            self.english_only = false;
+        }
+        let mut dedup: Vec<String> = Vec::new();
+        for lang in self.selected_languages.drain(..) {
+            let trimmed = lang.trim();
+            if !trimmed.is_empty() && !dedup.iter().any(|x| x.eq_ignore_ascii_case(trimmed)) {
+                dedup.push(trimmed.to_string());
+            }
+        }
+        dedup.sort_by_key(|s| s.to_ascii_lowercase());
+        self.selected_languages = dedup;
         self.speeches_per_front = self.speeches_per_front.clamp(1, 10);
         self.log_max_lines = self.log_max_lines.clamp(10, 2000);
         self
@@ -273,7 +289,8 @@ mod tests {
             auto_analyze_bed: true,
             front_filter: "western".to_string(),
             faction_filter: "British Empire".to_string(),
-            english_only: true,
+            english_only: false,
+            selected_languages: vec!["English".to_string()],
             narrator_bridges: true,
             speeches_per_front: 4,
             gap_min_s: 1.5,
@@ -304,6 +321,7 @@ mod tests {
             front_filter: "".to_string(),
             faction_filter: "  ".to_string(),
             english_only: false,
+            selected_languages: Vec::new(),
             narrator_bridges: false,
             speeches_per_front: 0,
             gap_min_s: f32::NEG_INFINITY,

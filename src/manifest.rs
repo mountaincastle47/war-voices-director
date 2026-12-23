@@ -146,6 +146,8 @@ pub struct Manifest {
     pub assets_dir: PathBuf,
     #[serde(skip)]
     pub factions: Vec<String>,
+    #[serde(skip)]
+    pub languages: Vec<String>,
 }
 
 impl Manifest {
@@ -177,6 +179,7 @@ impl Manifest {
 
         let mut seen_ids = BTreeSet::new();
         let mut faction_set = BTreeSet::new();
+        let mut language_set = BTreeSet::new();
 
         for sp in &mut self.speeches {
             if sp.id.trim().is_empty() {
@@ -193,6 +196,9 @@ impl Manifest {
                 && !sp.faction.trim().eq_ignore_ascii_case("narrator")
             {
                 faction_set.insert(sp.faction.trim().to_string());
+            }
+            if !sp.language.trim().is_empty() && !sp.is_narration() {
+                language_set.insert(sp.language.trim().to_string());
             }
 
             let mut prev_start = -1.0_f64;
@@ -219,6 +225,7 @@ impl Manifest {
         }
 
         self.factions = faction_set.into_iter().collect();
+        self.languages = language_set.into_iter().collect();
         Ok(())
     }
 

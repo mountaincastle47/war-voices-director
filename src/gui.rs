@@ -138,7 +138,7 @@ struct VoicesApp {
     export_seed_text: String,
     export_front: String,
     export_faction: String,
-    export_english_only: bool,
+    export_languages: Vec<String>,
     export_include_bed: bool,
     export_format: ExportFormat,
     export_out_path: PathBuf,
@@ -163,7 +163,7 @@ impl VoicesApp {
             .map(|s| resolve_bed_path(&args.base_dir, s))
             .filter(|p| p.exists());
 
-        let init_filter = make_filter(&config.front_filter, &config.faction_filter, config.english_only);
+        let init_filter = make_filter(&config.front_filter, &config.faction_filter, &config.selected_languages);
 
         let (manifest_opt, session_opt, startup_error) = match args.manifest {
             Ok(m) => {
@@ -197,7 +197,7 @@ impl VoicesApp {
         let export_seed_text = args.seed.to_string();
         let export_front = config.front_filter.clone();
         let export_faction = config.faction_filter.clone();
-        let export_english_only = config.english_only;
+        let export_languages = config.selected_languages.clone();
         let export_include_bed = config.bed_enabled && config.selected_bed.is_some();
 
         let mut app = Self {
@@ -226,7 +226,7 @@ impl VoicesApp {
             export_seed_text,
             export_front,
             export_faction,
-            export_english_only,
+            export_languages,
             export_include_bed,
             export_format: ExportFormat::Flac,
             export_out_path: default_export_path,
@@ -247,7 +247,7 @@ impl VoicesApp {
             let f = make_filter(
                 &self.config.front_filter,
                 &self.config.faction_filter,
-                self.config.english_only,
+                &self.config.selected_languages,
             );
             sess.controls.send(ControlCommand::SetFilter(f));
         }
@@ -522,7 +522,7 @@ impl VoicesApp {
                 filter: make_filter(
                     &self.export_front,
                     &self.export_faction,
-                    self.export_english_only,
+                    &self.export_languages,
                 ),
                 gap_min_s: self.config.gap_min_s,
                 gap_max_s: self.config.gap_max_s,
@@ -1060,18 +1060,20 @@ impl VoicesApp {
                                     })
                                     .response
                                     .on_hover_text("Filter playback to a single faction or rotate across all factions.");
-
-                                let mut en = self.config.english_only;
-                                if ui
-                                    .checkbox(&mut en, "English Only")
-                                    .on_hover_text("When checked, only English-language speeches are selected.")
-                                    .changed()
-                                {
-                                    self.config.english_only = en;
-                                    fac_changed = true;
-                                }
                             });
                             if fac_changed {
+                                self.push_filter();
+                                self.save_config();
+                            }
+                            ui.end_row();
+
+                            ui.label("Languages:");
+                            let avail_langs: Vec<String> = self
+                                .manifest
+                                .as_ref()
+                                .map(|m| m.languages.clone())
+                                .unwrap_or_default();
+                            if draw_language_chips(ui, &avail_langs, &mut self.config.selected_languages) {
                                 self.push_filter();
                                 self.save_config();
                             }
@@ -1812,9 +1814,16 @@ impl VoicesApp {
                                 ),
                             )
                             .on_hover_text("Mix the selected seamless ambience loop underneath the exported speeches.");
-                            ui.checkbox(&mut self.export_english_only, "English Only")
-                                .on_hover_text("Export only English-language speeches.");
                         });
+                        ui.end_row();
+
+                        ui.label("Languages:");
+                        let avail_langs: Vec<String> = self
+                            .manifest
+                            .as_ref()
+                            .map(|m| m.languages.clone())
+                            .unwrap_or_default();
+                        draw_language_chips(ui, &avail_langs, &mut self.export_languages);
                         ui.end_row();
 
                         ui.label("Save Path:");
@@ -1968,7 +1977,57 @@ impl eframe::App for VoicesApp {
     }
 }
 
-fn make_filter(front_id: &str, faction: &str, english_only: bool) -> DirectorFilter {
+fn draw_language_chips(ui: &mut egui::Ui, available: &[String], selected: &mut Vec<String>) -> bool {
+    let mut changed = false;
+    ui.horizontal_wrapped(|ui| {
+        let all_active = selected.is_empty();
+        let all_fill = if all_active {
+            Color32::from_rgb(122, 88, 34)
+        } else {
+            Color32::from_rgb(40, 36, 32)
+        };
+        if ui
+            .add(
+                egui::Button::new(RichText::new("All").size(11.0).color(Color32::WHITE))
+                    .fill(all_fill),
+            )
+            .on_hover_text("Play speeches in all languages.")
+            .clicked()
+        {
+            if !selected.is_empty() {
+                selected.clear();
+                changed = true;
+            }
+        }
+        for lang in available {
+            let active = selected.iter().any(|l| l.eq_ignore_ascii_case(lang));
+            let fill = if active {
+                Color32::from_rgb(122, 88, 34)
+            } else {
+                Color32::from_rgb(40, 36, 32)
+            };
+            if ui
+                .add(
+                    egui::Button::new(RichText::new(lang).size(11.0).color(Color32::WHITE))
+                        .fill(fill),
+                )
+                .on_hover_text(format!("Toggle {} speeches (multiple languages can be selected at once).", lang))
+                .clicked()
+            {
+                if active {
+                    selected.retain(|l| !l.eq_ignore_ascii_case(lang));
+                } else {
+                    selected.push(lang.clone());
+                    selected.sort_by_key(|s| s.to_ascii_lowercase());
+                }
+                changed = true;
+            }
+        }
+    });
+    changed
+}
+
+fn make_filter(front_id: &str, faction: &str, languages: &[String]) -> DirectorFilter {
     DirectorFilter {
         front: if front_id.eq_ignore_ascii_case("all") {
             None
@@ -1980,7 +2039,7 @@ fn make_filter(front_id: &str, faction: &str, english_only: bool) -> DirectorFil
         } else {
             Some(faction.to_string())
         },
-        english_only,
+        languages: languages.to_vec(),
     }
 }
 

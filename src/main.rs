@@ -66,6 +66,10 @@ struct Cli {
     #[arg(long, default_value_t = false)]
     english_only: bool,
 
+    /// Comma-separated language filter (e.g. --languages German,French)
+    #[arg(long)]
+    languages: Option<String>,
+
     /// Disable Woman's historical narration bridges between fronts
     #[arg(long, default_value_t = false)]
     no_narrator: bool,
@@ -133,7 +137,14 @@ fn main() -> Result<()> {
         cfg.faction_filter = fac.clone();
     }
     if cli.english_only {
-        cfg.english_only = true;
+        cfg.selected_languages = vec!["English".to_string()];
+    }
+    if let Some(langs) = &cli.languages {
+        cfg.selected_languages = langs
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
     }
     if cli.no_narrator {
         cfg.narrator_bridges = false;
@@ -191,12 +202,20 @@ fn main() -> Result<()> {
             } else {
                 Some(cfg.faction_filter.clone())
             },
-            english_only: cfg.english_only,
+            languages: cfg.selected_languages.clone(),
         };
 
         println!(
-            "Rendering {:.2} min offline speech session (seed={}, front={}, faction={}, en_only={})...",
-            minutes, seed, cfg.front_filter, cfg.faction_filter, cfg.english_only
+            "Rendering {:.2} min offline speech session (seed={}, front={}, faction={}, langs={})...",
+            minutes,
+            seed,
+            cfg.front_filter,
+            cfg.faction_filter,
+            if cfg.selected_languages.is_empty() {
+                "all".to_string()
+            } else {
+                cfg.selected_languages.join(",")
+            }
         );
         let t0 = std::time::Instant::now();
         let rep = run_export(
