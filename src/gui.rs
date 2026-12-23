@@ -62,10 +62,18 @@ pub struct GuiLaunchArgs {
     pub manifest: Result<Manifest, String>,
 }
 
+const APP_ICON_RGBA: &[u8] = include_bytes!("../assets/app_icon_64.rgba");
+
 pub fn run_gui(args: GuiLaunchArgs) -> Result<()> {
+    let icon = Arc::new(egui::IconData {
+        rgba: APP_ICON_RGBA.to_vec(),
+        width: 64,
+        height: 64,
+    });
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("VOICES OF WAR DIRECTOR")
+            .with_icon(icon)
             .with_inner_size([1100.0, 760.0])
             .with_min_inner_size([860.0, 600.0]),
         ..Default::default()
