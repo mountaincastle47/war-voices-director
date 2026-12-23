@@ -630,6 +630,8 @@ impl LiveSession {
 
                             let header_faction = if sp.is_narration() {
                                 "NARRATOR".to_string()
+                            } else if sp.is_victory() {
+                                format!("VICTORY — {}", sp.faction.to_uppercase())
                             } else {
                                 sp.faction.clone()
                             };

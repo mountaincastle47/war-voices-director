@@ -1463,11 +1463,15 @@ impl VoicesApp {
                             "PAUSED"
                         } else if st.current_role == SpeechRole::Narration {
                             "NARRATOR"
+                        } else if st.current_role == SpeechRole::Victory {
+                            "VICTORY"
                         } else {
                             "NOW PLAYING"
                         };
                         let status_color = if st.current_role == SpeechRole::Narration {
                             Color32::from_rgb(245, 206, 122)
+                        } else if st.current_role == SpeechRole::Victory {
+                            Color32::from_rgb(245, 210, 110)
                         } else {
                             Color32::from_rgb(236, 192, 104)
                         };

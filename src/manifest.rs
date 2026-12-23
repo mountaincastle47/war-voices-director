@@ -78,6 +78,7 @@ pub enum SpeechRole {
     Defender,
     Briefing,
     Narration,
+    Victory,
 }
 
 impl SpeechRole {
@@ -87,6 +88,7 @@ impl SpeechRole {
             SpeechRole::Defender => "Defender",
             SpeechRole::Briefing => "Briefing",
             SpeechRole::Narration => "Narrator",
+            SpeechRole::Victory => "Victory",
         }
     }
 }
@@ -125,6 +127,10 @@ impl Speech {
 
     pub fn is_narration(&self) -> bool {
         self.role == SpeechRole::Narration
+    }
+
+    pub fn is_victory(&self) -> bool {
+        self.role == SpeechRole::Victory
     }
 }
 

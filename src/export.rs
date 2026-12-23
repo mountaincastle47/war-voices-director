@@ -93,6 +93,8 @@ pub fn run_export(manifest: Manifest, opts: &ExportOptions) -> Result<ExportRepo
                 time_s: start_s,
                 label: if ev.speech.is_narration() {
                     "=== NARRATOR ===".to_string()
+                } else if ev.speech.is_victory() {
+                    format!("=== VICTORY — {} ===", ev.speech.faction.to_uppercase())
                 } else {
                     format!("=== {} ===", ev.speech.faction.to_uppercase())
                 },

@@ -69,6 +69,7 @@ pub struct SpeechDirector {
     speeches_in_current_front: u8,
     front_play_counts: HashMap<Front, u32>,
     pending_front_transition: bool,
+    pending_victory_for_front: Option<Front>,
 }
 
 impl SpeechDirector {
@@ -90,6 +91,7 @@ impl SpeechDirector {
             speeches_in_current_front: 0,
             front_play_counts: HashMap::new(),
             pending_front_transition: false,
+            pending_victory_for_front: None,
         }
     }
 
@@ -109,6 +111,7 @@ impl SpeechDirector {
             self.active_front = self.cfg.filter.front;
             self.speeches_in_current_front = 0;
             self.pending_front_transition = self.cfg.narrator_bridges;
+            self.pending_victory_for_front = None;
         }
     }
 
@@ -118,6 +121,7 @@ impl SpeechDirector {
     }
 
     pub fn trigger_next_front(&mut self) {
+        self.pending_victory_for_front = None;
         self.pending_front_transition = true;
     }
 
@@ -146,6 +150,9 @@ impl SpeechDirector {
                 if sp.is_narration() {
                     return None;
                 }
+                if self.cfg.narrator_bridges && sp.is_victory() {
+                    return None;
+                }
                 if let Some(front) = f.front {
                     if sp.front != front {
                         return None;
@@ -171,6 +178,45 @@ impl SpeechDirector {
             .enumerate()
             .filter_map(|(idx, sp)| {
                 if sp.is_narration() && sp.front == front {
+                    Some(idx)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    fn victories_for_front(&self, front: Front) -> Vec<usize> {
+        let f = &self.cfg.filter;
+        let strict: Vec<usize> = self
+            .manifest
+            .speeches
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, sp)| {
+                if !sp.is_victory() || sp.front != front {
+                    return None;
+                }
+                if let Some(fac) = f.faction.as_deref() {
+                    if !fac.eq_ignore_ascii_case("all") && !sp.faction.eq_ignore_ascii_case(fac) {
+                        return None;
+                    }
+                }
+                if f.english_only && !sp.is_english() {
+                    return None;
+                }
+                Some(idx)
+            })
+            .collect();
+        if !strict.is_empty() {
+            return strict;
+        }
+        self.manifest
+            .speeches
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, sp)| {
+                if sp.is_victory() && sp.front == front {
                     Some(idx)
                 } else {
                     None
@@ -285,16 +331,30 @@ impl SpeechDirector {
 
         if self.cfg.narrator_bridges {
             if let Some(pinned_front) = self.cfg.filter.front {
-                let want_narr = self.pending_front_transition
-                    || self.active_front != Some(pinned_front)
-                    || self.speeches_in_current_front >= self.cfg.speeches_per_front.saturating_mul(2);
-                self.active_front = Some(pinned_front);
-                self.pending_front_transition = false;
-                if want_narr {
-                    let narrs = self.narrations_for_front(pinned_front);
-                    if !narrs.is_empty() {
-                        self.speeches_in_current_front = 0;
-                        chosen_idx = Some(self.pick_shuffle_bag(&narrs));
+                let want_victory = self.pending_victory_for_front == Some(pinned_front)
+                    || (!self.pending_front_transition
+                        && self.active_front == Some(pinned_front)
+                        && self.speeches_in_current_front >= self.cfg.speeches_per_front.saturating_mul(2));
+                if want_victory {
+                    let vics = self.victories_for_front(pinned_front);
+                    self.pending_victory_for_front = None;
+                    self.speeches_in_current_front = 0;
+                    self.pending_front_transition = true;
+                    if !vics.is_empty() {
+                        chosen_idx = Some(self.pick_shuffle_bag(&vics));
+                    }
+                }
+                if chosen_idx.is_none() {
+                    let want_narr = self.pending_front_transition
+                        || self.active_front != Some(pinned_front);
+                    self.active_front = Some(pinned_front);
+                    self.pending_front_transition = false;
+                    if want_narr {
+                        let narrs = self.narrations_for_front(pinned_front);
+                        if !narrs.is_empty() {
+                            self.speeches_in_current_front = 0;
+                            chosen_idx = Some(self.pick_shuffle_bag(&narrs));
+                        }
                     }
                 }
             } else {
@@ -310,21 +370,39 @@ impl SpeechDirector {
                     .active_front
                     .map(|af| fronts.contains(&af))
                     .unwrap_or(false);
-                let need_transition = !active_valid
-                    || self.pending_front_transition
-                    || self.speeches_in_current_front >= self.cfg.speeches_per_front;
 
-                if need_transition && !fronts.is_empty() {
-                    let next_front = self.pick_next_front(&fronts);
-                    self.active_front = Some(next_front);
-                    self.last_front = Some(next_front);
-                    *self.front_play_counts.entry(next_front).or_insert(0) += 1;
-                    self.speeches_in_current_front = 0;
-                    self.pending_front_transition = false;
+                // Play post-battle victory speech after finishing speeches_per_front, right before switching fronts
+                if active_valid
+                    && !self.pending_front_transition
+                    && self.speeches_in_current_front >= self.cfg.speeches_per_front
+                {
+                    if let Some(af) = self.active_front {
+                        let vics = self.victories_for_front(af);
+                        self.pending_victory_for_front = None;
+                        self.pending_front_transition = true;
+                        self.speeches_in_current_front = 0;
+                        if !vics.is_empty() {
+                            chosen_idx = Some(self.pick_shuffle_bag(&vics));
+                        }
+                    }
+                }
 
-                    let narrs = self.narrations_for_front(next_front);
-                    if !narrs.is_empty() {
-                        chosen_idx = Some(self.pick_shuffle_bag(&narrs));
+                if chosen_idx.is_none() {
+                    let need_transition = !active_valid || self.pending_front_transition;
+
+                    if need_transition && !fronts.is_empty() {
+                        let next_front = self.pick_next_front(&fronts);
+                        self.active_front = Some(next_front);
+                        self.last_front = Some(next_front);
+                        *self.front_play_counts.entry(next_front).or_insert(0) += 1;
+                        self.speeches_in_current_front = 0;
+                        self.pending_front_transition = false;
+                        self.pending_victory_for_front = None;
+
+                        let narrs = self.narrations_for_front(next_front);
+                        if !narrs.is_empty() {
+                            chosen_idx = Some(self.pick_shuffle_bag(&narrs));
+                        }
                     }
                 }
 
@@ -532,10 +610,16 @@ mod tests {
     #[test]
     fn narrator_bridges_transition_between_fronts_cleanly() {
         let mut m = synthetic_manifest(10);
-        for (i, fr) in [Front::Western, Front::Italian, Front::Eastern]
-            .iter()
-            .copied()
-            .enumerate()
+        for (i, fr) in [
+            Front::Western,
+            Front::Italian,
+            Front::Eastern,
+            Front::MiddleEast,
+            Front::AirAssault,
+        ]
+        .iter()
+        .copied()
+        .enumerate()
         {
             m.speeches.push(Speech {
                 id: format!("narr_{}", i),
@@ -549,6 +633,20 @@ mod tests {
                 source_video: "test".to_string(),
                 clip_path: format!("clips/narr_{}.flac", i),
                 duration_s: 20.0,
+                cues: vec![],
+            });
+            m.speeches.push(Speech {
+                id: format!("vic_{}", i),
+                title: format!("{} Victory", fr.display_name()),
+                operation: "Op".to_string(),
+                map: "Map".to_string(),
+                faction: "British Empire".to_string(),
+                language: "English".to_string(),
+                front: fr,
+                role: SpeechRole::Victory,
+                source_video: "test".to_string(),
+                clip_path: format!("clips/vic_{}.flac", i),
+                duration_s: 18.0,
                 cues: vec![],
             });
         }
@@ -571,16 +669,24 @@ mod tests {
         let e0 = dir.next_speech();
         let e1 = dir.next_speech();
         let e2 = dir.next_speech();
+        let e3 = dir.next_speech();
+        let e4 = dir.next_speech();
         if e0.speech.is_narration() {
             assert_eq!(e1.speech.front, e0.speech.front);
-            assert!(!e1.speech.is_narration());
+            assert!(!e1.speech.is_narration() && !e1.speech.is_victory());
             assert_eq!(e2.speech.front, e0.speech.front);
-            assert!(!e2.speech.is_narration());
+            assert!(!e2.speech.is_narration() && !e2.speech.is_victory());
+            // Post-battle Victory speech plays right before transitioning to the next Front
+            assert_eq!(e3.speech.front, e0.speech.front);
+            assert!(e3.speech.is_victory());
+            // Next Front starts with a new Woman's Narration bridge
+            assert_ne!(e4.speech.front, e0.speech.front);
+            assert!(e4.speech.is_narration());
         }
 
-        let prev_front = e2.speech.front;
+        let prev_front = e4.speech.front;
         dir.trigger_next_front();
-        let e3 = dir.next_speech();
-        assert_ne!(e3.speech.front, prev_front);
+        let e5 = dir.next_speech();
+        assert_ne!(e5.speech.front, prev_front);
     }
 }
