@@ -171,8 +171,8 @@ impl VoicesApp {
                     director_cfg: DirectorConfig {
                         seed: args.seed,
                         filter: init_filter,
-                        gap_min_s: config.gap_min_s,
-                        gap_max_s: config.gap_max_s,
+                        gap_min_s: if config.auto_delay_mode { 1.2 } else { config.gap_min_s },
+                        gap_max_s: if config.auto_delay_mode { 3.2 } else { config.gap_max_s },
                         narrator_bridges: config.narrator_bridges,
                         speeches_per_front: config.speeches_per_front,
                     },
@@ -240,6 +240,38 @@ impl VoicesApp {
 
     fn save_config(&self) {
         let _ = self.config.save_to(&self.config_path);
+    }
+
+    fn reset_all_settings(&mut self) {
+        let saved_dev_id = self.config.output_device_id.clone();
+        let saved_dev_name = self.config.output_device_name.clone();
+        let mut defaults = AppConfig::default();
+        defaults.output_device_id = saved_dev_id;
+        defaults.output_device_name = saved_dev_name;
+        self.config = defaults;
+        self.bed_analyzing = false;
+        self.bed_analysis = None;
+        self.bed_analysis_error = None;
+        if let Some(sess) = &self.session {
+            sess.controls.set_speech_vol(self.config.speech_vol);
+            sess.controls.set_bed_vol(self.config.bed_vol);
+            sess.controls.set_bed_enabled(self.config.bed_enabled);
+            sess.controls.send(ControlCommand::SwapBed(None));
+            sess.controls.send(ControlCommand::SetNarratorBridges {
+                enabled: self.config.narrator_bridges,
+                speeches_per_front: self.config.speeches_per_front,
+            });
+            sess.controls.send(ControlCommand::SetGapRange {
+                min_s: self.config.gap_min_s,
+                max_s: self.config.gap_max_s,
+            });
+            sess.controls.send(ControlCommand::SetLogLimit {
+                auto_clear: self.config.log_auto_clear,
+                max_lines: self.config.log_max_lines,
+            });
+        }
+        self.push_filter();
+        self.save_config();
     }
 
     fn push_filter(&self) {
@@ -1104,7 +1136,7 @@ impl VoicesApp {
                     const MIX_BOX_W: f32 = 84.0;
                     const MIX_SLIDER_W: f32 = 150.0;
                     egui::Grid::new("speech_mix_grid")
-                        .num_columns(3)
+                        .num_columns(4)
                         .spacing([8.0, 6.0])
                         .show(ui, |ui| {
                             // Row 1: Speech Volume (0..150%)
@@ -1131,6 +1163,7 @@ impl VoicesApp {
                                 )
                                 .on_hover_text("Drag to adjust master speech volume (0%-150%). Scales Ambience Bed proportionally when Ratio Locked.")
                                 .changed();
+                            ui.label("");
                             ui.end_row();
 
                             if box_ch || sl_ch {
@@ -1150,36 +1183,67 @@ impl VoicesApp {
                                 self.save_config();
                             }
 
-                            // Row 2: Pause Gap (0..15 s)
+                            // Row 2: Pause Gap (0.5..15 s) with Auto Delay toggle
                             ui.label("Pause Gap:");
-                            let mut gap_max = self.config.gap_max_s.round() as f64;
+                            let auto_delay = self.config.auto_delay_mode;
+                            let mut gap_max = if auto_delay {
+                                3.2_f64
+                            } else {
+                                self.config.gap_max_s as f64
+                            };
                             let gbox_ch = numeric_input_box(
                                 ui,
                                 "gap_max_input",
                                 &mut gap_max,
-                                0.0..=15.0,
+                                0.5..=15.0,
                                 1,
                                 " s",
                                 MIX_BOX_W,
-                                true,
-                                "Click to type the maximum breathing pause between speeches (0-15 s) and press Enter.",
+                                !auto_delay,
+                                if auto_delay {
+                                    "Auto Delay is ON (optimal 1.2–3.2 s randomized pauses). Uncheck Auto to set manually."
+                                } else {
+                                    "Click to type the maximum breathing pause between speeches (0.5-15 s) and press Enter."
+                                },
                             );
                             let mut gm_f32 = gap_max as f32;
                             ui.spacing_mut().slider_width = MIX_SLIDER_W;
                             let gsl_ch = ui
-                                .add(
-                                    egui::Slider::new(&mut gm_f32, 0.0..=15.0)
+                                .add_enabled(
+                                    !auto_delay,
+                                    egui::Slider::new(&mut gm_f32, 0.5..=15.0)
                                         .show_value(false)
                                         .step_by(0.5),
                                 )
-                                .on_hover_text("Drag to adjust the breathing pause between speeches (0-15 s).")
+                                .on_hover_text("Drag to adjust the manual breathing pause between speeches (0.5-15 s).")
                                 .changed();
+                            let mut auto_cb = self.config.auto_delay_mode;
+                            if ui
+                                .checkbox(&mut auto_cb, "Auto")
+                                .on_hover_text("Automatically use optimal randomized pauses (1.2–3.2 s) between speeches. Uncheck for manual gap control.")
+                                .changed()
+                            {
+                                self.config.auto_delay_mode = auto_cb;
+                                let (mn, mx) = if auto_cb {
+                                    (1.2, 3.2)
+                                } else {
+                                    (self.config.gap_min_s, self.config.gap_max_s)
+                                };
+                                if let Some(sess) = &self.session {
+                                    sess.controls.send(ControlCommand::SetGapRange {
+                                        min_s: mn,
+                                        max_s: mx,
+                                    });
+                                }
+                                self.save_config();
+                            }
                             ui.end_row();
 
-                            if gbox_ch || gsl_ch {
+                            if !auto_delay && (gbox_ch || gsl_ch) {
                                 let mx = if gsl_ch { gm_f32 } else { gap_max as f32 };
-                                self.config.gap_max_s = mx.clamp(0.0, 15.0);
-                                self.config.gap_min_s = (mx * 0.4).clamp(0.0, self.config.gap_max_s);
+                                self.config.auto_delay_mode = false;
+                                self.config.gap_max_s = mx.clamp(0.5, 15.0);
+                                self.config.gap_min_s = (self.config.gap_max_s * 0.4).clamp(0.3, self.config.gap_max_s);
                                 if let Some(sess) = &self.session {
                                     sess.controls.send(ControlCommand::SetGapRange {
                                         min_s: self.config.gap_min_s,
@@ -1230,6 +1294,18 @@ impl VoicesApp {
                             .clicked()
                         {
                             self.apply_optimal_volume_defaults();
+                        }
+
+                        if ui
+                            .button(
+                                RichText::new("↺ Reset All")
+                                    .size(11.5)
+                                    .color(Color32::from_rgb(255, 180, 170)),
+                            )
+                            .on_hover_text("Reset all filters, languages, volumes, Auto Delay, ambience bed, and subtitle log settings to defaults (keeps your selected output device).")
+                            .clicked()
+                        {
+                            self.reset_all_settings();
                         }
                     });
                 });

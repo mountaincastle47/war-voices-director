@@ -120,6 +120,7 @@ pub struct Speech {
 }
 
 impl Speech {
+    #[allow(dead_code)]
     pub fn is_english(&self) -> bool {
         let lang = self.language.trim().to_ascii_lowercase();
         lang == "en" || lang.starts_with("english")

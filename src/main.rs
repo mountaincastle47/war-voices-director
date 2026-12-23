@@ -151,9 +151,11 @@ fn main() -> Result<()> {
     }
     if let Some(g) = cli.gap_min {
         cfg.gap_min_s = g;
+        cfg.auto_delay_mode = false;
     }
     if let Some(g) = cli.gap_max {
         cfg.gap_max_s = g;
+        cfg.auto_delay_mode = false;
     }
     if cli.no_bed {
         cfg.bed_enabled = false;
@@ -227,8 +229,8 @@ fn main() -> Result<()> {
                 director_cfg: DirectorConfig {
                     seed,
                     filter,
-                    gap_min_s: cfg.gap_min_s,
-                    gap_max_s: cfg.gap_max_s,
+                    gap_min_s: if cfg.auto_delay_mode { 1.2 } else { cfg.gap_min_s },
+                    gap_max_s: if cfg.auto_delay_mode { 3.2 } else { cfg.gap_max_s },
                     narrator_bridges: cfg.narrator_bridges,
                     speeches_per_front: cfg.speeches_per_front,
                 },

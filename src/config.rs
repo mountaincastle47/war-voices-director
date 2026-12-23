@@ -32,6 +32,8 @@ pub struct AppConfig {
     pub narrator_bridges: bool,
     /// Number of officer speeches to play in a front before transitioning to the next front (1..=10).
     pub speeches_per_front: u8,
+    /// Automatically use optimal randomized inter-speech pauses (1.2–3.2 s).
+    pub auto_delay_mode: bool,
     /// Minimum inter-speech breathing pause in seconds.
     pub gap_min_s: f32,
     /// Maximum inter-speech breathing pause in seconds.
@@ -62,8 +64,9 @@ impl Default for AppConfig {
             selected_languages: Vec::new(),
             narrator_bridges: true,
             speeches_per_front: 3,
-            gap_min_s: 2.0,
-            gap_max_s: 5.0,
+            auto_delay_mode: true,
+            gap_min_s: 1.2,
+            gap_max_s: 3.2,
             output_device_id: None,
             output_device_name: None,
             log_auto_clear: true,
@@ -293,6 +296,7 @@ mod tests {
             selected_languages: vec!["English".to_string()],
             narrator_bridges: true,
             speeches_per_front: 4,
+            auto_delay_mode: false,
             gap_min_s: 1.5,
             gap_max_s: 4.5,
             output_device_id: Some("wasapi:{test-id}".to_string()),
@@ -324,6 +328,7 @@ mod tests {
             selected_languages: Vec::new(),
             narrator_bridges: false,
             speeches_per_front: 0,
+            auto_delay_mode: true,
             gap_min_s: f32::NEG_INFINITY,
             gap_max_s: 0.5,
             output_device_id: None,
