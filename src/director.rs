@@ -197,6 +197,30 @@ impl SpeechDirector {
             .collect()
     }
 
+    fn intro_narrations_for_front(&self, front: Front) -> Vec<usize> {
+        let intros: Vec<usize> = self
+            .manifest
+            .speeches
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, sp)| {
+                if sp.is_narration()
+                    && sp.front == front
+                    && !sp.id.to_ascii_lowercase().contains("outro")
+                {
+                    Some(idx)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if !intros.is_empty() {
+            intros
+        } else {
+            self.narrations_for_front(front)
+        }
+    }
+
     fn victories_for_front(&self, front: Front) -> Vec<usize> {
         let f = &self.cfg.filter;
         let strict: Vec<usize> = self
@@ -361,7 +385,7 @@ impl SpeechDirector {
                     self.active_front = Some(pinned_front);
                     self.pending_front_transition = false;
                     if want_narr {
-                        let narrs = self.narrations_for_front(pinned_front);
+                        let narrs = self.intro_narrations_for_front(pinned_front);
                         if !narrs.is_empty() {
                             self.speeches_in_current_front = 0;
                             chosen_idx = Some(self.pick_shuffle_bag(&narrs));
@@ -402,7 +426,22 @@ impl SpeechDirector {
                     let need_transition = !active_valid || self.pending_front_transition;
 
                     if need_transition && !fronts.is_empty() {
-                        let next_front = self.pick_next_front(&fronts);
+                        // On initial launch (total_started == 0), ALWAYS pick a front that has a Narration Intro!
+                        let front_candidates: Vec<Front> = if self.total_started == 0 {
+                            let with_narr: Vec<Front> = fronts
+                                .iter()
+                                .copied()
+                                .filter(|&fr| !self.intro_narrations_for_front(fr).is_empty())
+                                .collect();
+                            if with_narr.is_empty() {
+                                fronts.clone()
+                            } else {
+                                with_narr
+                            }
+                        } else {
+                            fronts.clone()
+                        };
+                        let next_front = self.pick_next_front(&front_candidates);
                         self.active_front = Some(next_front);
                         self.last_front = Some(next_front);
                         *self.front_play_counts.entry(next_front).or_insert(0) += 1;
@@ -410,7 +449,7 @@ impl SpeechDirector {
                         self.pending_front_transition = false;
                         self.pending_victory_for_front = None;
 
-                        let narrs = self.narrations_for_front(next_front);
+                        let narrs = self.intro_narrations_for_front(next_front);
                         if !narrs.is_empty() {
                             chosen_idx = Some(self.pick_shuffle_bag(&narrs));
                         }
@@ -714,5 +753,93 @@ mod tests {
         dir.trigger_next_front();
         let e5 = dir.next_speech();
         assert_ne!(e5.speech.front, prev_front);
+    }
+
+    #[test]
+    fn always_starts_with_narrator_intro_across_50_seeds() {
+        // Synthetic pack where AirAssault has NO narrations (mirrors real pack)
+        let mut m = synthetic_manifest(10);
+        for (i, fr) in [Front::Western, Front::Italian, Front::Eastern, Front::MiddleEast]
+            .iter()
+            .copied()
+            .enumerate()
+        {
+            m.speeches.push(Speech {
+                id: format!("narr_intro_{}", i),
+                title: format!("{} Intro", fr.display_name()),
+                operation: "Op".to_string(),
+                map: "Map".to_string(),
+                faction: "Narrator".to_string(),
+                language: "English".to_string(),
+                front: fr,
+                role: SpeechRole::Narration,
+                source_video: "test".to_string(),
+                clip_path: format!("clips/narr_intro_{}.flac", i),
+                duration_s: 20.0,
+                cues: vec![],
+            });
+            m.speeches.push(Speech {
+                id: format!("narr_outro_{}", i),
+                title: format!("{} Outro", fr.display_name()),
+                operation: "Op".to_string(),
+                map: "Map".to_string(),
+                faction: "Narrator".to_string(),
+                language: "English".to_string(),
+                front: fr,
+                role: SpeechRole::Narration,
+                source_video: "test".to_string(),
+                clip_path: format!("clips/narr_outro_{}.flac", i),
+                duration_s: 20.0,
+                cues: vec![],
+            });
+        }
+        for seed in 0_u64..50 {
+            let mut dir = SpeechDirector::new(
+                m.clone(),
+                DirectorConfig {
+                    seed,
+                    narrator_bridges: true,
+                    speeches_per_front: 3,
+                    ..Default::default()
+                },
+            );
+            let first = dir.next_speech();
+            assert!(
+                first.speech.is_narration(),
+                "Seed {} did not start with narration: {:?}",
+                seed,
+                first.speech.id
+            );
+            assert!(
+                !first.speech.id.contains("outro"),
+                "Seed {} started with outro instead of intro: {}",
+                seed,
+                first.speech.id
+            );
+        }
+
+        // Also check real manifest if present
+        let assets_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        if assets_dir.join("manifest.json").exists() {
+            let real_m = Manifest::load(&assets_dir).unwrap();
+            for seed in 0_u64..50 {
+                let mut dir = SpeechDirector::new(
+                    real_m.clone(),
+                    DirectorConfig {
+                        seed,
+                        narrator_bridges: true,
+                        speeches_per_front: 3,
+                        ..Default::default()
+                    },
+                );
+                let first = dir.next_speech();
+                assert!(
+                    first.speech.is_narration() && !first.speech.id.contains("outro"),
+                    "Real manifest seed {} started with {:?}",
+                    seed,
+                    first.speech.id
+                );
+            }
+        }
     }
 }
